@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Chatbot</title>
+    <!-- Use Tailwind CSS for a modern, responsive design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Use a custom font and ensure the body fills the viewport */
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f3f4f6; /* Light gray background */
+        }
+        /* Style the scrollbar for the chat window */
+        .chat-window::-webkit-scrollbar {
+            width: 8px;
+        }
+        .chat-window::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        .chat-window::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+        .chat-window::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+
+    <!-- Main container for the chatbot -->
+    <div class="bg-white shadow-xl rounded-2xl w-full max-w-xl flex flex-col h-[70vh] md:h-[80vh] overflow-hidden">
+        
+        <!-- Chat header -->
+        <div class="bg-indigo-600 text-white p-4 text-xl font-bold text-center rounded-t-2xl shadow-md">
+            Shah House Chatbot
+        </div>
+
+        <!-- Chat messages window -->
+        <div id="chat-window" class="flex-1 p-4 overflow-y-auto space-y-4 chat-window">
+            <!-- Initial welcome message -->
+            <div class="flex justify-start">
+                <div class="bg-gray-200 text-gray-800 p-3 rounded-lg max-w-[80%]">
+                    Hello! I'm a simple chatbot. How can I help you today?
+                </div>
+            </div>
+        </div>
+
+        <!-- Input area for user messages -->
+        <div class="p-4 border-t border-gray-200 flex items-center bg-gray-50 rounded-b-2xl">
+            <input 
+                id="user-input" 
+                type="text" 
+                class="flex-1 p-3 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-200" 
+                placeholder="Type your message..."
+                aria-label="User message input"
+            >
+            <button 
+                id="send-button" 
+                class="ml-3 bg-indigo-600 text-white p-3 rounded-full shadow-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-200"
+                aria-label="Send message"
+            >
+                <!-- Send icon (SVG) -->
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send">
+                    <path d="m22 2-7 20-4-9-9-4 20-7z"/>
+                    <path d="M11 11h3l4-4"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM Element References ---
+        const chatWindow = document.getElementById('chat-window');
+        const userInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+
+        // --- Gemini API Configuration ---
+        const apiKey = ""; // Canvas will provide this. Do not add a key here.
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+        // --- Helper Function to Display Messages ---
+        function displayMessage(text, sender) {
+            const messageContainer = document.createElement('div');
+            messageContainer.className = `flex ${sender === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const messageBubble = document.createElement('div');
+            messageBubble.className = `p-3 rounded-lg max-w-[80%] break-words shadow-md ${sender === 'user' ? 'bg-indigo-500 text-white' : 'bg-gray-200 text-gray-800'}`;
+            messageBubble.textContent = text;
+            messageContainer.appendChild(messageBubble);
+            
+            chatWindow.appendChild(messageContainer);
+            
+            // Scroll to the bottom of the chat window
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        // --- Main Function to Send Message to API ---
+        async function sendMessage() {
+            const userMessage = userInput.value.trim();
+            if (userMessage === '') {
+                return;
+            }
+
+            // Display user's message
+            displayMessage(userMessage, 'user');
+            userInput.value = ''; // Clear the input field
+
+            // Show a "typing" indicator
+            const typingIndicator = document.createElement('div');
+            typingIndicator.id = 'typing-indicator';
+            typingIndicator.className = 'flex justify-start';
+            typingIndicator.innerHTML = `
+                <div class="bg-gray-200 text-gray-800 p-3 rounded-lg max-w-[80%] flex items-center">
+                    <span class="mr-2 animate-pulse">Typing...</span>
+                    <!-- A simple pulsating dot animation for flair -->
+                    <span class="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style="animation-delay: 0s;"></span>
+                    <span class="w-2 h-2 bg-gray-500 rounded-full animate-bounce ml-1" style="animation-delay: 0.2s;"></span>
+                    <span class="w-2 h-2 bg-gray-500 rounded-full animate-bounce ml-1" style="animation-delay: 0.4s;"></span>
+                </div>
+            `;
+            chatWindow.appendChild(typingIndicator);
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+
+            let chatHistory = [];
+            chatHistory.push({ role: "user", parts: [{ text: `You are a friendly and helpful chatbot. Respond to the user's message: ${userMessage}` }] });
+            const payload = { contents: chatHistory };
+
+            let responseText = "I'm sorry, an error occurred while processing your request. Please try again.";
+            const maxRetries = 5;
+            let currentRetry = 0;
+            let delay = 1000; // 1 second
+
+            while (currentRetry < maxRetries) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    // Check for rate limiting or other transient errors
+                    if (response.status === 429 || response.status >= 500) {
+                        currentRetry++;
+                        if (currentRetry < maxRetries) {
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            delay *= 2; // Exponential backoff
+                            continue;
+                        } else {
+                            throw new Error("Maximum retries reached.");
+                        }
+                    }
+
+                    const result = await response.json();
+                    
+                    if (result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        responseText = result.candidates[0].content.parts[0].text;
+                    }
+
+                    break; // Exit the retry loop on success
+
+                } catch (error) {
+                    console.error('Error fetching from API:', error);
+                    currentRetry++;
+                    if (currentRetry < maxRetries) {
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        delay *= 2; // Exponential backoff
+                    } else {
+                        // Keep the default error message
+                        break;
+                    }
+                }
+            }
+
+            // Remove the typing indicator
+            const indicator = document.getElementById('typing-indicator');
+            if (indicator) {
+                indicator.remove();
+            }
+
+            // Display the chatbot's response
+            displayMessage(responseText, 'bot');
+        }
+
+        // --- Event Listeners ---
+        // Listen for "click" on the send button
+        sendButton.addEventListener('click', sendMessage);
+
+        // Listen for "Enter" key press on the input field
+        userInput.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
